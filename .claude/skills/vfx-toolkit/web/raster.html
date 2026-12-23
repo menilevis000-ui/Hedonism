@@ -1,0 +1,20 @@
+<!doctype html><meta charset="utf-8"><canvas id="c"></canvas>
+<script type="module">
+const job = await (await fetch("/job.json")).json(), c = document.getElementById("c"), x = c.getContext("2d");
+let family = job.font || '"Heebo","Assistant","Helvetica Neue",Arial,"DejaVu Sans",sans-serif';
+if (job.fontFile) { const f = new FontFace("VfxFont", `url(${job.fontFile})`, { weight: "100 900" }); await f.load(); document.fonts.add(f); family = `"VfxFont",${family}`; }
+if (job.svg) {
+  const im = new Image(); im.src = job.svg; await im.decode();
+  const r = (im.naturalHeight || 1) / (im.naturalWidth || 1), s = job.px / Math.max(1, r);
+  c.width = Math.round(s); c.height = Math.round(s * r); x.drawImage(im, 0, 0, c.width, c.height);
+} else {
+  const lines = job.text.split("\n"), px = job.px, set = () => { x.font = `${job.weight} ${px}px ${family}`; x.letterSpacing = `${job.spacing * px}px`; x.textAlign = "center"; x.textBaseline = "alphabetic"; };
+  set();
+  const w = Math.max(...lines.map((l) => x.measureText(l).width));
+  c.width = Math.min(16000, Math.ceil(w + px * 0.4)); c.height = Math.ceil(px * (0.4 + 1.08 * lines.length)); set(); x.fillStyle = "#fff";
+  // Base direction from the first strong character, so Hebrew punctuation lands on the correct side
+  lines.forEach((l, i) => { const m = l.match(/[A-Za-z\u0590-\u08FF]/); x.direction = m && /[\u0590-\u08FF]/.test(m[0]) ? "rtl" : "ltr"; x.fillText(l, c.width / 2, px * (0.95 + 1.08 * i)); });
+}
+window.renderFrame = () => c.toDataURL("image/png");
+window.ready = true;
+</script>

@@ -34,3 +34,8 @@ npx remotion render HedonismPlayTeaser out/hedonism-play-teaser.mp4
 npx remotion render HedonismTeaser out/hedonism-teaser.mp4
 ```
 Scene lengths, colors and fonts are in `src/theme.ts`.
+
+## Video effect commands for Claude Code
+`.claude/skills/` holds twelve slash commands that work on any footage: `/3d-text-track`, `/logo-animation`, `/bullet-time`, `/mask-transition`, `/venue-transform`, `/blueprint-to-reality`, `/speed-ramp`, `/beat-sync`, `/cinematic-grade`, `/highlight-select`, `/sound-design` and `/auto-reel`.
+
+They write to `vfx-output/`, never change the source files, and make a short preview before the final render. Installation, dependencies and shared options are in `.claude/skills/vfx-toolkit/SKILL.md`; start with `/vfx-toolkit setup`.

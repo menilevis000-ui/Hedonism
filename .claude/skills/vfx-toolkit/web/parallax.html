@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+// A frozen frame re-projected onto depth-displaced meshes, seen by a camera that really moves.
+import * as T from "three";
+const J = await (await fetch("/job.json")).json(), { W, H } = J, A = W / H;
+const R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.outputColorSpace = T.LinearSRGBColorSpace; R.setSize(W, H);
+T.ColorManagement.enabled = false;
+const sc = new T.Scene(), F = J.focal, cam = new T.PerspectiveCamera((2 * Math.atan(0.5 / F) * 180) / Math.PI, A, 0.02, 100);
+const read = async (u) => { const im = new Image(); im.src = u; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(im, 0, 0); return { w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data }; };
+for (const [k, l] of J.layers.entries()) {
+  const tx = await new T.TextureLoader().loadAsync(l.tex); tx.anisotropy = 8; tx.colorSpace = T.NoColorSpace; tx.premultiplyAlpha = false;
+  const D = await read(l.depth), nx = D.w - 1, ny = D.h - 1, geo = new T.PlaneGeometry(1, 1, nx, ny), p = geo.attributes.position, P = 1 + 2 * l.pad;
+  for (let j = 0, i = 0; j <= ny; j++) for (let c = 0; c <= nx; c++, i++) {
+    const near = D.d[(j * D.w + c) * 4] / 255, z = 1 / (1 / J.far + (1 - 1 / J.far) * near) * (l.push ?? 1), u = (c / nx - 0.5) * P, v = (0.5 - j / ny) * P;
+    p.setXYZ(i, ((u * A) / F) * z, (v / F) * z, -z);
+  }
+  const m = new T.Mesh(geo, new T.ShaderMaterial({ transparent: k > 0, depthTest: false, side: T.DoubleSide, uniforms: { t: { value: tx } }, vertexShader: "varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: "varying vec2 u;uniform sampler2D t;void main(){gl_FragColor=texture2D(t,u);}" }));
+  m.renderOrder = k; m.frustumCulled = false; sc.add(m);
+}
+const rim = [];
+const piv = new T.Vector3(0, 0, -J.pivot);
+const aim = (i) => {
+  const [az, el, dolly] = J.path[i], r = J.pivot * dolly;
+  cam.position.set(piv.x + r * Math.sin(az) * Math.cos(el), piv.y + r * Math.sin(el), piv.z + r * Math.cos(az) * Math.cos(el));
+  cam.lookAt(piv); cam.zoom = 1; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+};
+// Beyond the photographed frame there is only mirrored filler. Push in just enough, with an eased envelope that starts and ends at 1, to keep it out of view.
+{
+  const p = sc.children[0].geometry.attributes.position, l = J.layers[0], nx = sc.children[0].geometry.parameters.widthSegments, ny = sc.children[0].geometry.parameters.heightSegments;
+  const at = (n) => Math.ceil((n * l.pad) / (1 + 2 * l.pad)), a = at(nx), b = at(ny);
+  for (let c = a; c <= nx - a; c++) rim.push([1, b * (nx + 1) + c, 1], [1, (ny - b) * (nx + 1) + c, -1]);
+  for (let j = b; j <= ny - b; j++) rim.push([0, j * (nx + 1) + a, -1], [0, j * (nx + 1) + nx - a, 1]);
+  const N = J.path.length, v = new T.Vector3(), env = (i) => { const x = Math.min(1, Math.min(i, N - 1 - i) / (0.24 * N)); return x * x * (3 - 2 * x); };
+  let Z = 0; const off = [], med = (q) => q.sort((x, y) => x - y)[q.length >> 1];
+  for (let i = 0; i < N; i++) {
+    aim(i); let need = 1;
+    const q = rim.map(([ax, k, s]) => { v.fromBufferAttribute(p, k).project(cam); return [ax, s, v.x, v.y]; });
+    // centre the view on the photographed area first (a lens shift), so less push-in is needed
+    const mid = (ax) => (med(q.filter((e) => e[0] === ax && e[1] > 0).map((e) => e[2 + ax])) + med(q.filter((e) => e[0] === ax && e[1] < 0).map((e) => e[2 + ax]))) / 2;
+    const ox = mid(0), oy = mid(1); off.push([ox, oy]);
+    if (env(i) < 0.02) continue;
+    for (const [, , x, y] of q) need = Math.max(need, 1 / Math.max(0.3, Math.abs(x - ox), Math.abs(y - oy)));
+    if (need > 1.035) Z = Math.max(Z, (need - 1) / env(i)); // the grid step itself costs about 3 percent
+  }
+  window.zoomAt = (i) => 1 + Math.min(Z, 0.9) * env(i); window.offAt = (i) => off[i];
+}
+window.renderFrame = (i) => {
+  aim(i); cam.zoom = J.path[i][3] * window.zoomAt(i); cam.updateProjectionMatrix();
+  const [ox, oy] = window.offAt(i); cam.projectionMatrix.elements[8] += ox * cam.zoom; cam.projectionMatrix.elements[9] += oy * cam.zoom; R.render(sc, cam);
+  return R.domElement.toDataURL("image/png");
+};
+window.ready = true;
+</script>

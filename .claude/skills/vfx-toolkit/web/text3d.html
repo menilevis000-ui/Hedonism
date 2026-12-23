@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+// Extruded shapes (text or logo) placed by a per-frame camera matrix. Object space: x right, y up, z out of the surface.
+import * as T from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+const J = await (await fetch("/job.json")).json(), { W, H } = J;
+const R = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+R.setSize(W, H); R.setClearColor(0, 0); R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = J.exposure ?? 1.05;
+R.shadowMap.enabled = !!J.shadow; R.shadowMap.type = T.PCFSoftShadowMap;
+const sc = new T.Scene(), g = new T.Group(); sc.add(g); g.matrixAutoUpdate = false;
+sc.environment = new T.PMREMGenerator(R).fromScene(new RoomEnvironment(), 0.03).texture; sc.environmentIntensity = 0.75;
+const cam = new T.PerspectiveCamera((2 * Math.atan(0.5 / J.focal) * 180) / Math.PI, W / H, 0.01, 500);
+const base = new T.Color(J.color ?? "#ffffff");
+const mat = {
+  gold: () => new T.MeshStandardMaterial({ color: 0xffc65c, metalness: 1, roughness: 0.2 }),
+  chrome: () => new T.MeshStandardMaterial({ color: 0xe8ecf2, metalness: 1, roughness: 0.1 }),
+  matte: () => new T.MeshStandardMaterial({ color: base, metalness: 0, roughness: 0.55 }),
+  neon: () => new T.MeshBasicMaterial({ color: base, toneMapped: false }),
+}[J.material]();
+const side = J.material === "neon" ? new T.MeshStandardMaterial({ color: base.clone().multiplyScalar(0.25), emissive: base, emissiveIntensity: 0.35 })
+  : J.material === "matte" ? new T.MeshStandardMaterial({ color: new T.Color(J.sideColor ?? J.color ?? "#ffffff").multiplyScalar(J.sideColor ? 1 : 0.55), roughness: 0.6 }) : mat;
+let face = mat;
+if (J.texture) {
+  const tx = await new T.TextureLoader().loadAsync(J.texture); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
+  face = new T.MeshBasicMaterial({ map: tx, toneMapped: false }); // artwork keeps its exact colours
+}
+const front = (geo) => {
+  const p = geo.attributes.position; let mz = -Infinity, a = 0;
+  for (let i = 0; i < p.count; i++) mz = Math.max(mz, p.getZ(i));
+  for (let i = 0; i < p.count; i += 3) if ([0, 1, 2].every((k) => mz - p.getZ(i + k) < 1e-5)) { const x = (k) => p.getX(i + k), y = (k) => p.getY(i + k); a += Math.abs((x(1) - x(0)) * (y(2) - y(0)) - (x(2) - x(0)) * (y(1) - y(0))) / 2; }
+  return a;
+};
+const D = J.depth, S = J.scale, bev = Math.min(0.012, D * 0.25), parts = [];
+for (const s of J.shapes) {
+  const mk = (p) => p.map(([x, y]) => new T.Vector2(x - s.x, y - s.y)), sh = new T.Shape(mk(s.outer));
+  s.holes.forEach((h) => sh.holes.push(new T.Path(mk(h))));
+  let geo = new T.ExtrudeGeometry(sh, J.texture ? { depth: D, bevelEnabled: false, curveSegments: 1 } : { depth: D - bev, bevelThickness: bev, bevelSize: bev * 0.6, bevelOffset: -bev * 0.6, bevelSegments: 3, curveSegments: 1 });
+  if (!J.texture) {
+    // a bevel on a detail smaller than itself folds over and fills gaps; the front face may only shrink
+    const want = Math.abs(T.ShapeUtils.area(mk(s.outer))) - s.holes.reduce((q, h) => q + Math.abs(T.ShapeUtils.area(mk(h))), 0), got = front(geo);
+    if (got > want || got < want * 0.55) geo = new T.ExtrudeGeometry(sh, { depth: D, bevelEnabled: false, curveSegments: 1 });
+    // gently domed normals, so metal reflects a gradient across the word instead of one flat tone
+    const p = geo.attributes.position, nn = geo.attributes.normal, v = new T.Vector3();
+    for (let i = 0; i < p.count; i++) if (nn.getZ(i) > 0.99) { v.set((p.getX(i) + s.x) * 0.5, (p.getY(i)) * 1.5, 1).normalize(); nn.setXYZ(i, v.x, v.y, v.z); }
+  }
+  if (J.texture) { const p = geo.attributes.position, u = geo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (p.getX(i) + s.x) / J.aspect + 0.5, p.getY(i) + s.y + 0.5); }
+  const m = new T.Mesh(geo, [face, side]); m.castShadow = true; g.add(m); parts.push({ m, s });
+}
+const key = new T.DirectionalLight(0xffffff, 2.4), lp = J.light ?? [-0.6, 1.1, 1.6];
+key.position.set(...lp.map((v) => v * S * 3)); g.add(key, key.target);
+if (J.shadow) {
+  key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 7; key.shadow.bias = -0.0004;
+  const e = S * Math.max(1, J.aspect) * 0.9; Object.assign(key.shadow.camera, { left: -e, right: e, top: e, bottom: -e, near: 0.01, far: S * 14 }); key.shadow.camera.updateProjectionMatrix();
+  const f = new T.Mesh(new T.PlaneGeometry(e * 4, e * 4), new T.ShadowMaterial({ opacity: J.shadow })); f.receiveShadow = true; g.add(f);
+}
+const rtl = J.rtl, n = parts.length, st = J.stagger ?? 0.045, dur = J.introDur ?? 0.7;
+const ease = (x) => { x = Math.min(1, Math.max(0, x)); return 1 - Math.pow(1 - x, 4); }, back = (x) => { x = Math.min(1, Math.max(0, x)); const c = 1.4; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+window.renderFrame = (i) => {
+  const t = i / J.fps, P = J.poses[i];
+  g.visible = !!P;
+  if (P) {
+    g.matrix.fromArray(P); g.matrix.transpose(); g.matrixWorldNeedsUpdate = true; // row-major in, column-major inside
+    parts.forEach(({ m, s }, k) => {
+      const o = rtl ? n - 1 - k : k, a = (t - J.tIn - o * st) / dur, z = J.tOut == null ? 0 : ease((t - J.tOut - o * st * 0.5) / (dur * 0.7));
+      let e = ease(a), b = back(a), X = s.x * S, Y = s.y * S, Z = J.lift, r = [0, 0, 0], q = 1;
+      if (J.intro === "rise") { Z += -(1 - e) * D * S * 1.6; q = Math.max(0.0001, e); }
+      else if (J.intro === "flip") { r[0] = (1 - b) * -1.7; q = Math.max(0.0001, Math.min(1, a * 6)); Y += (1 - e) * -0.35 * S; }
+      else if (J.intro === "drop") { Z += (1 - e) * S * 2.2; r[2] = (1 - e) * 0.5 * (k % 2 ? 1 : -1); q = Math.max(0.0001, Math.min(1, a * 5)); }
+      else if (J.intro === "none") { e = t >= J.tIn ? 1 : 0; q = e || 0.0001; }
+      q *= 1 - z; m.visible = q > 0.001;
+      m.position.set(X, Y, Z); m.rotation.set(...r); m.scale.setScalar(S * Math.max(q, 0.0001));
+    });
+  }
+  R.render(sc, cam);
+  return R.domElement.toDataURL("image/png");
+};
+window.ready = true;
+</script>

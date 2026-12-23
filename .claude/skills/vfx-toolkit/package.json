@@ -1,0 +1,14 @@
+{
+  "name": "vfx-toolkit",
+  "private": true,
+  "type": "module",
+  "description": "Three.js and Remotion renderers used by the VFX skills",
+  "dependencies": {
+    "@remotion/cli": "4.0.541",
+    "playwright-core": "^1.50.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.541",
+    "three": "^0.180.0"
+  }
+}
