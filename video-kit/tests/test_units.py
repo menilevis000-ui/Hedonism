@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """בדיקות יחידה על מערכים אקראיים ושמע סינתטי. לא נקרא ולא נוצר וידאו."""
-import sys, tempfile
+import itertools, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build_docs as bd
@@ -59,6 +59,37 @@ t("detector", lambda: isinstance(v.Detector("person", .001)(F), list))
 t("faces", lambda: isinstance(v.FaceFinder(320, 180)(F), list))
 mt = m["fx-background"].Matte(320, 180)
 t("matte", lambda: all((lambda o: o.shape == (180, 320) and o.min() >= 0 and o.max() <= 1.001)(mt(F)) for _ in range(2)))
+
+# ייצוב חלק: תמונת רעש אחת שזזה במסלול ידוע, בזיכרון בלבד
+import cv2, rail
+tex = cv2.GaussianBlur(R.integers(0, 255, (420, 560), np.uint8), (0, 0), 2.5)
+tex = cv2.normalize(tex, None, 0, 255, cv2.NORM_MINMAX)
+
+
+def moving(path):
+    return lambda: (cv2.warpAffine(tex, np.float32([[1, 0, -120 + x], [0, 1, -90 + y]]), (320, 240), flags=cv2.INTER_CUBIC) for x, y in path)
+
+
+T = np.arange(120) / 30
+walk = np.stack([T * 8 + 3 * np.sin(T * 5), 2 * np.cos(T * 6)], 1)
+P, lost = rail.measure(moving(walk)())
+t("מדידת תנועה", lambda: not lost and np.abs(P[:, :2] - (walk - walk[0])).max() < .4)
+mt, z, lv, b0, b1 = rail.solve(moving(walk), 320, 240, 30, .2)
+t(f"ייצוב חלק {b0[:2].round(2)} -> {b1[:2].round(2)}", lambda: b1[0] < b0[0] / 4 and b1[1] < b0[1] / 4 and z <= 1.2 and lv == "line")
+turn = np.stack([60 * np.tanh((T - 2) * 2), 2 * np.sin(T * 9)], 1)
+r2 = rail.solve(moving(turn), 320, 240, 30, .08)
+t(f"פנייה חדה: רמה {r2[2]}", lambda: r2[2] != "line" and r2[1] <= 1.08 and r2[4][1] < r2[3][1])
+
+
+def dies(fn):
+    try:
+        fn()
+    except SystemExit:
+        return True
+    return False
+
+
+t("מעבר צילום נדחה", lambda: dies(lambda: rail.solve(lambda: itertools.chain(moving(walk[:40])(), (255 - np.rot90(g, 2) for g in moving(walk[40:])())), 320, 240, 30)))
 
 # קצב: הקשות ב-125 BPM עם רעש
 sr = 22050; x = R.normal(0, .01, sr * 20)
