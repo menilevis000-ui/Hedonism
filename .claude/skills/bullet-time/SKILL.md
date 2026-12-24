@@ -26,6 +26,7 @@ Read [the toolkit guide](../vfx-toolkit/SKILL.md) for options shared by all comm
 ## Options
 
 - **One clip or photo (parallax):** depth is estimated with MiDaS, the subject is separated with U²-Net, and a Three.js camera moves through the result. Models: `CMD setup --models depth matte`. Use `--human` for people (`matte-human` model), or supply `--depth` / `--matte`.
+- For signs and lettering: `--matte`, `--depth` (flat grey per plane keeps letters straight) and `--plate` (clean background; with `--plate-margin` when it continues past the frame) give a far better result than the estimates. `--keep left|right` stops the push-in from cropping the side where a name begins.
 - **Several cameras (multicam):** real views, with optical flow in between. This is genuine bullet time. Give the cameras in order around the subject.
 - `--freeze`, `--hold`, `--angle` (default 9, max 22; the picture is pushed in automatically to hide its edges, so wider angles crop more), `--tilt`, `--push`, `--relief`, `--no-layers` for walls and stages without a clear subject.
 - **Wider orbit from one photo:** possible only by modelling the scene by hand in Three.js. Offer that as separate custom work, not as this command.

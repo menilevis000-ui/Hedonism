@@ -19,6 +19,9 @@ def add_args(p):
     p.add_argument("--relief", type=float, default=1.9, help="parallax: far/near distance ratio of the scene")
     p.add_argument("--depth", help="your own depth map (white = near) instead of the MiDaS estimate")
     p.add_argument("--matte", help="your own subject mask (white = subject) instead of the U2-Net estimate")
+    p.add_argument("--keep", default="center", choices=["center", "left", "right"], help="parallax: side of the picture that must not be cropped by the push-in, e.g. where a name begins")
+    p.add_argument("--plate", help="your own clean background (the frozen frame without the subject), shown where the subject uncovers it")
+    p.add_argument("--plate-margin", action="store_true", help="the plate continues 22%% beyond the frame on every side, so only the subject limits the framing")
     p.add_argument("--human", action="store_true", help="use the people matting model")
     p.add_argument("--no-layers", action="store_true", help="one continuous surface; for walls, stages and scenes without a clear subject")
     p.add_argument("--start", type=float, default=0.0)
@@ -58,7 +61,13 @@ def parallax(a, ctx, fr, n):
             hard = cv2.dilate((m > .04).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=max(2, int(9 * ctx.k)))
             s = 4
             small = cv2.inpaint(cv2.resize(fr, (W // s, H // s), interpolation=cv2.INTER_AREA), cv2.resize(hard, (W // s, H // s), interpolation=cv2.INTER_NEAREST), 6, cv2.INPAINT_TELEA)
-            fill = cv2.resize(small, (W, H), interpolation=cv2.INTER_CUBIC)
+            wide = None
+            if a.plate and a.plate_margin:
+                wide = cv2.imread(a.plate)
+                if wide is None or abs(wide.shape[1] / wide.shape[0] - W / H) > .02:
+                    raise VfxError("--plate-margin needs an image 1.44 times the frame in both directions, with the frame in its centre.")
+                wide = cv2.resize(wide, (W + 2 * int(W * pad), H + 2 * int(H * pad)), interpolation=cv2.INTER_AREA)
+            fill = wide[int(H * pad):int(H * pad) + H, int(W * pad):int(W * pad) + W] if wide is not None else FrameSource(a.plate, W, H, ctx.fps, fit=ctx.fit, focus=ctx.focus).get(0) if a.plate else cv2.resize(small, (W, H), interpolation=cv2.INTER_CUBIC)
             k = cv2.GaussianBlur(hard.astype(np.float32), (0, 0), 2)[..., None]
             back = (fr * (1 - k) + fill * k).astype(np.uint8)
             inside = m > .5
@@ -69,7 +78,7 @@ def parallax(a, ctx, fr, n):
             w = cv2.GaussianBlur(inside.astype(np.float32), (0, 0), W / 60)
             df = cv2.GaussianBlur(np.where(inside, d, 0).astype(np.float32), (0, 0), W / 60) / np.maximum(w, 1e-3)
             df = np.where(w > .02, df, sub)
-            layers = [dict(img=back, dep=db, alpha=None), dict(img=fr, dep=grid(df), alpha=m)]
+            layers = [dict(img=back, dep=db, alpha=None, wide=wide), dict(img=fr, dep=grid(df), alpha=m)]
             pivot_near = sub
     if not layers:
         layers = [dict(img=fr, dep=cv2.GaussianBlur(grid(d), (0, 0), 1.6), alpha=None)]
@@ -78,17 +87,24 @@ def parallax(a, ctx, fr, n):
         # the grid spans the padded area, so pad the depth the same way
         gp = cv2.resize(cv2.copyMakeBorder(l["dep"], int(gh * pad), int(gh * pad), int(gw * pad), int(gw * pad), cv2.BORDER_REPLICATE), (gw, gh), interpolation=cv2.INTER_AREA)
         t = tex(l["img"])
+        if l.get("wide") is not None:
+            t = l["wide"].copy()
+            t[int(H * pad):int(H * pad) + H, int(W * pad):int(W * pad) + W] = l["img"]
         if l["alpha"] is not None:
             al = cv2.copyMakeBorder((l["alpha"] * 255).astype(np.uint8), int(H * pad), int(H * pad), int(W * pad), int(W * pad), cv2.BORDER_CONSTANT, value=0)
             t = np.dstack([t, al])
-        out.append(dict(tex=browser.img_uri(t), depth=enc(gp), pad=pad))
+        solid = [0] * (gw * gh) if l.get("wide") is not None else None        # where the subject runs out of the picture its cut edge must stay out of view too
+        if l["alpha"] is not None:
+            ag = cv2.copyMakeBorder(grid(l["alpha"]), int(gh * pad), int(gh * pad), int(gw * pad), int(gw * pad), cv2.BORDER_REPLICATE)
+            solid = (cv2.resize(ag, (gw, gh), interpolation=cv2.INTER_AREA) > .5).astype(int).ravel().tolist()
+        out.append(dict(tex=browser.img_uri(t), depth=enc(gp), pad=pad, solid=solid))
     A, T, path = np.radians(a.angle), np.radians(a.tilt), []
     for i in range(n):
         x = i / max(1, n - 1)
         u, w = ease(x), np.sin(np.pi * ease(x)) ** 1.0
         path.append([float(A * np.sin(2 * np.pi * u)), float(T * np.sin(np.pi * u) ** 2), float(1 - a.push * w), 1.0])
     piv = 1 / (1 / a.relief + (1 - 1 / a.relief) * pivot_near)
-    return browser.render_page("parallax", dict(layers=out, path=path, pivot=piv, far=a.relief, focal=1.25), W, H, n)
+    return browser.render_page("parallax", dict(layers=out, path=path, pivot=piv, far=a.relief, keep=a.keep, focal=1.25), W, H, n)
 
 
 def multicam(fr, n):
