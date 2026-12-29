@@ -27,7 +27,7 @@ python3 scripts/make_setup_cinematic.py <footage folder>
 ```
 
 ### Fast reel
-`renders/hedonism-setup-reel.mp4` is 23 seconds in the style of a conference-highlight reel: cuts every 0.64s (93.75 BPM grid), wide/close pairs, punch zooms, light hits and a matte violet grade. The cut list is `scripts/setup_reel_edl.json`:
+`renders/hedonism-setup-reel.mp4` is 19 seconds in the style of a conference-highlight reel: 14 shots, each clip used once, on a 0.64s beat grid (93.75 BPM), with speed ramps, punch zooms, light hits and a matte violet grade. The cut list is `scripts/setup_reel_edl.json`:
 ```bash
 python3 scripts/make_setup_cinematic.py <footage folder> scripts/setup_reel_edl.json
 ```

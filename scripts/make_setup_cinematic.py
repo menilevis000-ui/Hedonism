@@ -146,6 +146,7 @@ def accents(x, s, k, n):
         light = 1 + 1.1 * np.exp(-(k - 1) / 2.6)
     elif a == "pop": light = 1 + 0.75 * np.exp(-k / 3.0)
     elif a == "flicker": light = (1.8, 1.7, 0.95, 1.0, 1.5, 1.25, 1.1)[k] if k < 7 else 1.0
+    if "hit" in s and k >= s["hit"]: light = 1 + 1.0 * np.exp(-(k - s["hit"]) / 2.8)  # light burst inside the shot
     if z != 1 or bl: x = zoomed(x, z, bl)
     if dx:
         r = int(abs(dx) * W * 0.45) | 1; pad = int(abs(dx) * W) + r + 2
