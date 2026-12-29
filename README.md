@@ -20,6 +20,12 @@ The cut list is `scripts/setup_edl.json` (clip, in point, length in frames, spee
 python3 scripts/make_setup_film.py <footage folder>
 ```
 
+### Cinematic cut
+`renders/hedonism-setup-cinematic.mp4` is 34 seconds: the 11 strongest shots with speed ramps, motion-matched transitions and a warm grade. The cut list is `scripts/setup_cinematic_edl.json`. To rebuild (also needs opencv):
+```bash
+python3 scripts/make_setup_cinematic.py <footage folder>
+```
+
 ## First draft: landscape teaser
 `renders/hedonism-teaser.mp4` is 20 seconds at 1920×1080. Code: `src/scenes/`.
 
