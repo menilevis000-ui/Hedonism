@@ -32,6 +32,12 @@ python3 scripts/make_setup_cinematic.py <footage folder>
 python3 scripts/make_setup_cinematic.py <footage folder> scripts/setup_reel_edl.json
 ```
 
+### Natural cut
+`renders/hedonism-setup-natural.mp4` is 27 seconds: 14 shots at real speed with straight cuts, in build order, each clip used once. No ramps or effects. The cut list is `scripts/setup_natural_edl.json`:
+```bash
+python3 scripts/make_setup_cinematic.py <footage folder> scripts/setup_natural_edl.json
+```
+
 ## First draft: landscape teaser
 `renders/hedonism-teaser.mp4` is 20 seconds at 1920×1080. Code: `src/scenes/`.
 
