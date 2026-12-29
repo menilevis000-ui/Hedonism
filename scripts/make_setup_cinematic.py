@@ -1,6 +1,8 @@
 """Cinematic cut of the setup footage: speed ramps, motion-matched transitions, warm grade.
 
-Run: python3 scripts/make_setup_cinematic.py <folder with 0437.mp4, ...>   (needs ffmpeg, numpy, opencv)
+Run: python3 scripts/make_setup_cinematic.py <folder with 0437.mp4, ...> [edl.json]   (needs ffmpeg, numpy, opencv)
+Default EDL: scripts/setup_cinematic_edl.json. The fast reel uses scripts/setup_reel_edl.json, where every
+shot lasts "beats" x beatFrames, "crop" is [centre x, centre y, zoom], and "a"/"z" are its entry/exit effects.
 Edit scripts/setup_cinematic_edl.json: "speed" is a list of [source second, playback speed]
 points, eased between each other; "into" is the transition from the previous shot
 [type, frames, direction]. Fast parts get motion blur, slow parts are flow-interpolated.
@@ -10,9 +12,11 @@ from multiprocessing import Pool
 import cv2
 import numpy as np
 
-SRC, OUT = sys.argv[1], "renders/hedonism-setup-cinematic.mp4"
-E = json.load(open("scripts/setup_cinematic_edl.json"))
+SRC = sys.argv[1]
+E = json.load(open(sys.argv[2] if len(sys.argv) > 2 else "scripts/setup_cinematic_edl.json"))
+OUT = E["out"]
 SHOTS, FPS = E["shots"], E["fps"]
+for s in SHOTS: s.setdefault("into", ["cut", 0])
 w, h, SF, W, H, SR = 720, 1280, 50, 1080, 1920, 48000
 
 mix = lambda r, g, b: f"format=gbrp,colorchannelmixer=rr={r}:gg={g}:bb={b}"
@@ -35,7 +39,9 @@ def curve(s):
     u = u * u * (3 - 2 * u)
     sp = np.exp(np.log(v[i]) * (1 - u) + np.log(v[i + 1]) * u)
     out = np.concatenate([[0], np.cumsum(0.0005 / sp)[:-1]])
-    n = int(out[-1] * FPS)
+    if "beats" in s:  # keep the ramp's shape, fit it exactly to the beat grid
+        n = s["beats"] * E["beatFrames"]; out *= n / FPS / out[-1]
+    else: n = int(out[-1] * FPS)
     return out, ts, np.interp(np.arange(n + 1) / FPS, out, ts)
 
 
@@ -53,7 +59,7 @@ def retime(job):
     for k in range(n):
         step = p[k + 1] - p[k]
         if step > 2.6:  # fast: shutter blur over the real frames in between
-            lo, hi = int(p[k]), min(last + 1, int(p[k] + step * 0.7) + 1)
+            lo, hi = int(p[k]), min(last + 1, int(p[k] + step * (E.get("shutter", 0.7) if step > 6 else 0.5)) + 1)
             dst[k] = fr[lo:hi].mean(0, dtype=np.float32).round()
             continue
         lo = int(p[k]); f = float(p[k] - lo)
@@ -75,12 +81,15 @@ ease = lambda p: p * p * p * (p * (6 * p - 15) + 10)
 
 
 def zoomed(img, z, blur):
-    acc = np.zeros((H, W, 3), np.float32)
-    ks = 9 if blur > 0.01 else 1
+    if blur > 0.03:  # heavy blur: many samples at half size, so no dotted steps
+        ks, d = int(np.clip(blur * 130, 10, 44)), 2
+        img = cv2.resize(img, (W // d, H // d), interpolation=cv2.INTER_AREA)
+    else: ks, d = 1, 1
+    acc = np.zeros((H // d, W // d, 3), np.float32)
     for j in range(ks):
-        m = cv2.getRotationMatrix2D((W / 2, H / 2), 0, z * (1 + blur * j / ks))
-        acc += cv2.warpAffine(img, m, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-    return acc / ks
+        m = cv2.getRotationMatrix2D((W / 2 / d, H / 2 / d), 0, z * (1 + blur * j / ks))
+        acc += cv2.warpAffine(img, m, (W // d, H // d), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return cv2.resize(acc / ks, (W, H), interpolation=cv2.INTER_LINEAR) if d > 1 else acc
 
 
 def join(a, b, kind, k, n, d):
@@ -103,6 +112,46 @@ def join(a, b, kind, k, n, d):
 
 yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
 VIG = (1 - 0.20 * np.clip(((xx / W - .5) ** 2 * 1.5 + (yy / H - .5) ** 2 * 2.2) * 1.25, 0, 1) ** 1.2)[..., None]
+
+
+def moody(x):
+    """Matte teal-violet shadows, cream highlights, warm mids."""
+    x = x + cv2.resize(cv2.GaussianBlur(np.clip(cv2.resize(x, (270, 480), interpolation=cv2.INTER_AREA) - 150, 0, None), (0, 0), 10), (W, H)) * 0.30
+    y = np.clip(x * VIG / 255 * np.array([1.17, 0.985, 0.985], np.float32), 0, 1.3)
+    y = np.where(y > 0.75, 0.75 + 0.25 * np.tanh((y - 0.75) / 0.25), y)
+    L = (y @ np.array([0.114, 0.587, 0.299], np.float32))[..., None]
+    y = L + (y - L) * 0.90
+    y = y - 0.03 * np.sin(2 * np.pi * np.clip(y, 0, 1))
+    sh, hi = (1 - np.clip(L, 0, 1)) ** 3, np.clip(L, 0, 1) ** 2
+    y = y * 0.92 + sh * np.array([0.115, 0.036, 0.056], np.float32) - hi * np.array([0.045, 0.0, 0.015], np.float32)
+    return np.clip(y * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def accents(x, s, k, n):
+    """Punch zooms, whips and light hits at the edges of a shot, plus a constant slow push."""
+    z, bl, dx, light = 1 + s.get("push", 0.05) * k / n, 0.0, 0.0, 1.0
+    a, o = s.get("a"), s.get("z"); A, O = 7, 5
+    if a in ("near", "far", "left", "right") and k < A:
+        q = (1 - (k + 0.5) / A) ** 3
+        if a == "near": z *= 1 + 0.9 * q; bl = 0.38 * q
+        elif a == "far": z *= 1 - 0.42 * q; bl = 0.38 * q
+        else: dx = (0.75 if a == "left" else -0.75) * q
+    if o and k >= n - O:
+        q = ((k - (n - O) + 1) / O) ** 2.6
+        if o == "in": z *= 1 + 0.9 * q; bl = max(bl, 0.36 * q)
+        elif o == "out": z *= 1 - 0.40 * q; bl = max(bl, 0.36 * q)
+        else: dx = (-0.7 if o == "left" else 0.7) * q
+    if a == "flash":
+        if k == 0: return np.full((H, W, 3), (214, 232, 236), np.float32)
+        light = 1 + 1.1 * np.exp(-(k - 1) / 2.6)
+    elif a == "pop": light = 1 + 0.75 * np.exp(-k / 3.0)
+    elif a == "flicker": light = (1.8, 1.7, 0.95, 1.0, 1.5, 1.25, 1.1)[k] if k < 7 else 1.0
+    if z != 1 or bl: x = zoomed(x, z, bl)
+    if dx:
+        r = int(abs(dx) * W * 0.45) | 1; pad = int(abs(dx) * W) + r + 2
+        b = cv2.blur(cv2.copyMakeBorder(x, 0, 0, pad, pad, cv2.BORDER_REFLECT), (r, 1)); j = pad - int(dx * W)
+        x = b[:, j:j + W]
+    return x.astype(np.float32) * light
 
 
 def finish(x):
@@ -131,18 +180,25 @@ def setup(tmp, ns):
 
 
 def up(i, k):
-    x = cv2.resize(V[i][k], (W, H), interpolation=cv2.INTER_CUBIC)
+    f = V[i][k]
+    if "crop" in SHOTS[i]:
+        cx, cy, z = SHOTS[i]["crop"]; cw, ch = int(w / z), int(h / z)
+        l, t = (int(np.clip(c * d - e / 2, 0, d - e)) for c, d, e in ((cx, w, cw), (cy, h, ch)))
+        f = f[t:t + ch, l:l + cw]
+    x = cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC)
     return cv2.addWeighted(x, 1.45, cv2.GaussianBlur(x, (0, 0), 1.6), -0.45, 0)
 
 
 def frame(t):
     a = [i for i in range(len(NS)) if ST[i] <= t < ST[i] + NS[i]]
-    if len(a) == 1: x = up(a[0], t - ST[a[0]]).astype(np.float32)
+    if len(a) == 1: 
+        i = a[0]; k = t - ST[i]; x = up(i, k).astype(np.float32)
+        if "beats" in SHOTS[i]: x = accents(x, SHOTS[i], k, NS[i])
     else:
         i, j = a; kind, n, *d = SHOTS[j]["into"]
         x = join(up(i, t - ST[i]), up(j, t - ST[j]), kind, t - ST[j], n, d[0] if d else 1)
-    x = finish(x)
-    f = min(1, (TOTAL - 1 - t) / E["fadeOut"], (t + 1) / 6)
+    x = moody(x) if E.get("look") == "moody" else finish(x)
+    f = min(1, (TOTAL - 1 - t) / E["fadeOut"], (t + 1) / 6 if E.get("fadeIn", True) else 1)
     if f < 1: x = (x * ease(f)).astype(np.uint8)
     return cv2.cvtColor(x, cv2.COLOR_BGR2RGB).tobytes()
 
@@ -159,10 +215,10 @@ def sound(ns):
         y = np.stack([np.interp((q - a) * SR, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
         y *= np.clip(10 ** (-21 / 20) / (np.sqrt((y ** 2).mean()) + 1e-6), 0.3, 5)
         y *= (np.clip(sp, 1, 8) ** -0.6)[:, None]
-        fi = (SHOTS[i]["into"][1] if i else 4) * SR // FPS; fo = (SHOTS[i + 1]["into"][1] if i + 1 < len(ns) else E["fadeOut"]) * SR // FPS
+        fi = max(1, SHOTS[i]["into"][1] if i else 4) * SR // FPS; fo = max(1, SHOTS[i + 1]["into"][1] if i + 1 < len(ns) else E["fadeOut"]) * SR // FPS
         y[:fi] *= np.sin(np.linspace(0, np.pi / 2, fi))[:, None]; y[-fo:] *= np.cos(np.linspace(0, np.pi / 2, fo))[:, None]
         o = st[i] * SR // FPS; m[o:o + n] += y
-        if i and s["into"][0] in ("whip", "zoom"):
+        if i and (s["into"][0] in ("whip", "zoom") or s.get("a") in ("near", "far", "left", "right", "flash")):
             L = int(0.7 * SR); u = np.linspace(0, 1, L); z = rng.standard_normal((L, 2))
             F = np.fft.rfft(z, axis=0); fq = np.fft.rfftfreq(L, 1 / SR); F *= (np.exp(-(np.log(np.maximum(fq, 1) / 650) / 0.9) ** 2))[:, None]
             z = np.fft.irfft(F, L, axis=0); z /= np.abs(z).max()
