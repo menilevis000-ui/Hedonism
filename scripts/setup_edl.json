@@ -1,0 +1,26 @@
+{
+  "fps": 25,
+  "shots": [
+    {"clip": "0440", "in": 0.0, "frames": 37, "speed": 1, "grade": "neutral"},
+    {"clip": "0439", "in": 1.0, "frames": 30, "speed": 1.6, "grade": "warm"},
+    {"clip": "0437", "in": 0.2, "frames": 32, "speed": 1.8, "grade": "dark"},
+    {"clip": "0440", "in": 6.45, "frames": 30, "speed": 1, "grade": "neutral"},
+    {"clip": "0459", "in": 3.3, "frames": 32, "speed": 1.6, "grade": "neutral"},
+    {"clip": "0438", "in": 6.4, "frames": 30, "speed": 2.5, "grade": "dark"},
+    {"clip": "0453", "in": 0.1, "frames": 30, "speed": 1.6, "grade": "warm"},
+    {"clip": "0460", "in": 1.0, "frames": 35, "speed": 1, "grade": "warm"},
+    {"clip": "0478", "in": 2.3, "frames": 37, "speed": 1.6, "grade": "warm"},
+    {"clip": "0445", "in": 0.3, "frames": 34, "speed": 2, "grade": "yellow"},
+    {"clip": "0466", "in": 3.0, "frames": 32, "speed": 2.5, "grade": "warm"},
+    {"clip": "0467", "in": 0.5, "frames": 32, "speed": 3, "grade": "warm"},
+    {"clip": "0462", "in": 17.5, "frames": 28, "speed": 1.3, "grade": "neutral"},
+    {"clip": "0471", "in": 3.0, "frames": 30, "speed": 2, "grade": "darkwarm"},
+    {"clip": "0475", "in": 0.3, "frames": 32, "speed": 2, "grade": "blue"},
+    {"clip": "0460", "in": 11.9, "frames": 32, "speed": 1, "grade": "warm"},
+    {"clip": "0471", "in": 12.2, "frames": 32, "speed": 1, "grade": "darkwarm"},
+    {"clip": "0475", "in": 9.5, "frames": 30, "speed": 1, "grade": "blue"},
+    {"clip": "0480", "in": 1.3, "frames": 37, "speed": 1, "grade": "neutral"},
+    {"clip": "0481", "in": 0.6, "frames": 37, "speed": 1, "grade": "dark"},
+    {"clip": "0481", "in": 5.2, "frames": 37, "speed": 1.3, "grade": "dark"}
+  ]
+}

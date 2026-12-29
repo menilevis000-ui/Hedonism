@@ -1,4 +1,4 @@
-# HEDONISM — Futuristic Teasers
+# HEDONISM: Videos
 
 Teaser videos built in code with [Remotion](https://remotion.dev).
 
@@ -11,6 +11,14 @@ Teaser videos built in code with [Remotion](https://remotion.dev).
 4. **Finale** (11.5–16s): *When design meets experiences*, then **COMING SOON** slams in, with the group signature at the bottom.
 
 Code: `src/play/`. The brand colours and scene lengths are in `src/play/brand.ts`, and the soundtrack comes from `scripts/make_play_soundtrack.py`.
+
+## Setup film (behind the scenes)
+`renders/hedonism-setup.mp4` is 27 seconds, vertical 1080×1920, 25fps: 21 shots of 1 to 1.5 seconds each. No music and no text, only the natural sound of the footage.
+
+The cut list is `scripts/setup_edl.json` (clip, in point, length in frames, speed, grade). The raw footage is not in git. To rebuild (needs ffmpeg and numpy), name the clips by number (`0437.mp4`, ...) in one folder:
+```bash
+python3 scripts/make_setup_film.py <footage folder>
+```
 
 ## First draft: landscape teaser
 `renders/hedonism-teaser.mp4` is 20 seconds at 1920×1080. Code: `src/scenes/`.
